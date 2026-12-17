@@ -1,0 +1,14 @@
+{
+  "name": "lukittu-cli",
+  "version": "1.0.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "description": "Tunt CLI för Lukittu-licensserver",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/scoutante112/lukittu-cli.git"
+  },
+  "bin": {
+    "lukittu": "./lukittu.js"
+  }
+}
