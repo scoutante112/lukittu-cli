@@ -2,49 +2,72 @@
 'use strict';
 
 /**
- * Tunt CLI för Lukittu. Inga paket – bara node:s standardbibliotek.
- *
- *   LUKITTU_SERVER_URL=https://license.example.com \
- *   LUKITTU_API_KEY=... \
- *   LUKITTU_TEAM_ID=... \
- *   node bin/lukittu.js licenses list
+ * Lukittu CLI – tunt verktyg utan paket. Pratar med REST-API:et och MCP.
+ * Samma kommandon som en SunLicense-användare känner igen, men för Lukittu.
  */
 
 const fs = require('node:fs/promises');
 const path = require('node:path');
 
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 const BASE = (process.env.LUKITTU_SERVER_URL || 'http://localhost:3000').replace(/\/+$/, '');
 const KEY = process.env.LUKITTU_API_KEY || '';
 const TEAM = process.env.LUKITTU_TEAM_ID || '';
+const PRODUCT = process.env.LUKITTU_PRODUCT_ID || '';
+const LICENSE = process.env.LUKITTU_LICENSE_KEY || '';
 
 const help = () => {
-  console.log(`Lukittu CLI
+  console.log(`Lukittu CLI ${VERSION}
 
 Miljö:
-  LUKITTU_SERVER_URL  Serverns URL (standard: http://localhost:3000)
-  LUKITTU_API_KEY     Team-API-nyckel (Bearer)
-  LUKITTU_TEAM_ID     Team-ID (för licenses)
+  LUKITTU_SERVER_URL    Serverns URL (standard: http://localhost:3000)
+  LUKITTU_API_KEY       Team-API-nyckel (Bearer)
+  LUKITTU_TEAM_ID       Team-ID
+  LUKITTU_PRODUCT_ID    Produkt-ID
+  LUKITTU_LICENSE_KEY   Testlicens (valfritt)
 
 Kommandon:
   health
-  licenses list
-  licenses create [json] [--reveal]
-  tools obfuscate <fil.lua> [preset]
-  tools obfuscate-zip <fil.zip> [preset] [ut.zip]
-  tools pack-php <fil.zip> <licensnyckel> [ut.zip]
+  init [--json] [--product <namn>]
+  validate [licensnyckel]
+  licenses list [limit]
+  licenses issue [json] [--reveal]
+  licenses get <nyckel|id>
+  licenses suspend <nyckel|id>
+  licenses reinstate <nyckel|id>
+  products list
+  customers list [--json]
+  customers create <json>
+  releases list [productId]
+  statistics
+  mcp install
+  mcp <tool> [json]
+  seal <fil.lua> [preset] [-o <utfil>]
+  open
+  guide
+  --version
 
-Preset: Minify | Weak | Medium | Strong (standard: Medium)
+Exempel:
+  lukittu init --json --product "P4 panel"
+  lukittu licenses issue '{"expirationType":"NEVER","hwidLimit":1}' --reveal
+  lukittu licenses suspend XXXXX-...
+  lukittu mcp list_products '{}'
+  lukittu tools obfuscate-zip resource.zip Strong out.zip
+  lukittu tools pack-php app.zip "LICENSNYCKEL" packed.zip
 `);
 };
 
 const requireKey = () => {
   if (!KEY) throw new Error('Sätt LUKITTU_API_KEY i miljön');
 };
+const requireTeam = () => {
+  requireKey();
+  if (!TEAM) throw new Error('Sätt LUKITTU_TEAM_ID i miljön');
+};
 
-const api = async (endpoint, body) => {
+const api = async (endpoint, body, method) => {
   const response = await fetch(`${BASE}${endpoint}`, {
-    method: body ? 'POST' : 'GET',
+    method: method || (body ? 'POST' : 'GET'),
     headers: {
       Authorization: `Bearer ${KEY}`,
       ...(body ? { 'Content-Type': 'application/json' } : {}),
@@ -65,6 +88,231 @@ const api = async (endpoint, body) => {
   return data;
 };
 
+/** Anropar ett MCP-verktyg via HTTP – API-nyckeln fungerar som Bearer. */
+const mcp = async (tool, args = {}) => {
+  requireKey();
+  const response = await fetch(`${BASE}/api/mcp`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: Date.now(),
+      method: 'tools/call',
+      params: { name: tool, arguments: args },
+    }),
+  });
+  const data = await response.json().catch(() => ({}));
+  if (data.error) throw new Error(`${data.error.code}: ${data.error.message}`);
+  const text = data.result?.content?.[0]?.text ?? '';
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+};
+
+const locator = (value) =>
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value || '')
+    ? { licenseId: value }
+    : { licenseKey: value };
+
+const setEnv = async (file, values) => {
+  let text = '';
+  try {
+    text = await fs.readFile(file, 'utf8');
+  } catch {
+    // ny fil
+  }
+  const lines = text.split('\n').filter(Boolean);
+  for (const [key, value] of Object.entries(values)) {
+    if (value === undefined || value === null || value === '') continue;
+    const escaped = String(value).replace(/[\\&|]/g, '\\$&');
+    const index = lines.findIndex((line) => line.startsWith(`${key}=`));
+    const replacement = `${key}=${escaped}`;
+    if (index >= 0) lines[index] = replacement;
+    else lines.push(replacement);
+  }
+  await fs.writeFile(file, `${lines.join('\n')}\n`, { mode: 0o600 });
+};
+
+const cmdInit = async (args) => {
+  const asJson = args.includes('--json');
+  const productFlag = args.indexOf('--product');
+  const productName = productFlag >= 0 ? args[productFlag + 1] : '';
+  requireKey();
+
+  let productId = PRODUCT;
+  if (productName) {
+    const products = await mcp('list_products', { search: productName, limit: 25 });
+    const found = (Array.isArray(products) ? products : products?.products || []).find(
+      (p) => p.name === productName,
+    );
+    if (found) productId = found.id;
+  }
+
+  const license = await mcp('create_license', {
+    expirationType: 'NEVER',
+    hwidLimit: 1,
+    productIds: productId ? [productId] : [],
+    customerIds: [],
+    metadata: [],
+    sendEmailDelivery: false,
+  });
+
+  const envFile = path.join(process.cwd(), '.env');
+  await setEnv(envFile, {
+    LUKITTU_SERVER_URL: BASE,
+    LUKITTU_API_KEY: KEY,
+    LUKITTU_TEAM_ID: TEAM,
+    LUKITTU_PRODUCT_ID: productId,
+    LUKITTU_LICENSE_KEY: license.licenseKey,
+  });
+
+  const result = {
+    ok: true,
+    envFile,
+    teamId: TEAM,
+    productId: productId || null,
+    licenseId: license.id || null,
+    licenseKey: `${String(license.licenseKey || '').slice(0, 4)}…`,
+  };
+  console.log(asJson ? JSON.stringify(result, null, 2) : `✓ Init klar – se ${envFile}`);
+};
+
+const cmdValidate = async (args) => {
+  requireTeam();
+  const licenseKey = args[0] || LICENSE;
+  if (!licenseKey) throw new Error('Ange licensnyckel eller sätt LUKITTU_LICENSE_KEY');
+
+  const data = await api(`/api/v1/client/teams/${encodeURIComponent(TEAM)}/verification/verify`, {
+    licenseKey,
+    productId: PRODUCT || undefined,
+    hardwareIdentifier: process.env.LUKITTU_HWID || 'cli-local-machine',
+  });
+  console.log(JSON.stringify(data.result ?? data, null, 2));
+};
+
+const cmdLicenses = async (args) => {
+  const [command, ...rest] = args;
+  if (!command || command === 'list') {
+    const limit = Number(rest[0]) || 25;
+    const data = await mcp('list_licenses', { limit });
+    console.log(JSON.stringify(data, null, 2));
+    return;
+  }
+  if (command === 'issue') {
+    const reveal = rest.includes('--reveal');
+    const jsonArg = rest.find((value) => value.trim().startsWith('{'));
+    const overrides = jsonArg ? JSON.parse(jsonArg) : {};
+    const created = await mcp('create_license', {
+      expirationType: 'NEVER',
+      hwidLimit: 1,
+      productIds: PRODUCT ? [PRODUCT] : [],
+      customerIds: [],
+      metadata: [],
+      sendEmailDelivery: false,
+      ...overrides,
+    });
+    const output = reveal && created.id
+      ? await mcp('reveal_license_key', { licenseId: created.id })
+      : created;
+    console.log(JSON.stringify(output, null, 2));
+    return;
+  }
+  if (command === 'get') {
+    if (!rest[0]) throw new Error('Ange nyckel eller id');
+    console.log(JSON.stringify(await mcp('get_license', locator(rest[0])), null, 2));
+    return;
+  }
+  if (command === 'suspend' || command === 'reinstate') {
+    if (!rest[0]) throw new Error('Ange nyckel eller id');
+    const tool = command === 'suspend' ? 'suspend_license' : 'reinstate_license';
+    console.log(JSON.stringify(await mcp(tool, locator(rest[0])), null, 2));
+    return;
+  }
+  throw new Error(`Okänt licenskommando: ${command}`);
+};
+
+const cmdCustomers = async (args) => {
+  const [command, ...rest] = args;
+  if (!command || command === 'list') {
+    const jsonArg = rest.find((value) => value.trim().startsWith('{'));
+    const input = jsonArg ? JSON.parse(jsonArg) : { limit: 25 };
+    console.log(JSON.stringify(await mcp('list_customers', input), null, 2));
+    return;
+  }
+  if (command === 'create') {
+    if (!rest[0]) throw new Error('Ange JSON med kunduppgifter');
+    console.log(JSON.stringify(await mcp('create_customer', JSON.parse(rest[0])), null, 2));
+    return;
+  }
+  throw new Error(`Okänt kundkommando: ${command}`);
+};
+
+const cmdMcp = async (args) => {
+  const [command, ...rest] = args;
+  if (command === 'install') {
+    console.log('Lägg till detta i din AI-klient (custom connector / remote MCP):');
+    console.log('');
+    console.log(JSON.stringify({
+      mcpServers: {
+        lukittu: {
+          type: 'http',
+          url: `${BASE}/api/mcp`,
+          headers: { Authorization: 'Bearer <DIN_API_NYCKEL>' },
+        },
+      },
+    }, null, 2));
+    return;
+  }
+  if (!command) throw new Error('Ange MCP-verktyg, t.ex. lukittu mcp list_products');
+  const jsonArg = rest.find((value) => value.trim().startsWith('{'));
+  console.log(JSON.stringify(await mcp(command, jsonArg ? JSON.parse(jsonArg) : {}), null, 2));
+};
+
+const cmdSeal = async (args) => {
+  const [file, preset = 'Medium', ...rest] = args;
+  if (!file) throw new Error('Ange en .lua-fil eller .zip-fil');
+  requireKey();
+  const outIndex = rest.indexOf('-o');
+  const output = outIndex >= 0 ? rest[outIndex + 1] : `${path.basename(file, path.extname(file))}.obfuscated.lua`;
+  const content = await fs.readFile(file);
+  const endpoint = file.toLowerCase().endsWith('.zip')
+    ? '/api/v1/tools/obfuscate-zip'
+    : '/api/v1/tools/obfuscate';
+  const body = file.toLowerCase().endsWith('.zip')
+    ? { fileBase64: content.toString('base64'), preset }
+    : { code: content.toString('utf8'), preset };
+  const data = await api(endpoint, body);
+  const encoded = data.zipBase64 || data.code;
+  if (!encoded) throw new Error('Oväntat svar från obfuskerings-API:et');
+  const buffer = data.zipBase64 ? Buffer.from(encoded, 'base64') : Buffer.from(encoded, 'utf8');
+  await fs.writeFile(path.resolve(output), buffer);
+  console.log(`✓ Obfuskerade ${file} -> ${output}`);
+};
+
+const cmdGuide = () => {
+  console.log(`Snabbguide för Lukittu
+1. Skapa en API-nyckel och team-ID i panelen.
+2. Exportera dem:
+   export LUKITTU_SERVER_URL=https://license.labnat.se
+   export LUKITTU_API_KEY=...
+   export LUKITTU_TEAM_ID=...
+3. Kör: lukittu init --json --product "Ditt produktnamn"
+4. Lägg licensnyckeln i din apps .env (LUKITTU_LICENSE_KEY).
+5. Kör: lukittu validate
+6. Anslut AI:n: lukittu mcp install
+7. Hantera licenser:
+   lukittu licenses issue --reveal
+   lukittu licenses suspend <nyckel>
+   lukittu licenses reinstate <nyckel>
+8. Läs alla HTTP-api:er: https://license.labnat.se/openapi.json
+`);
+};
+
 const main = async () => {
   const [group, command, ...args] = process.argv.slice(2);
 
@@ -80,90 +328,78 @@ const main = async () => {
     return;
   }
 
-  if (group === 'licenses') {
+  if (group === 'init') return cmdInit([command, ...args].filter(Boolean));
+  if (group === 'validate') return cmdValidate([command, ...args].filter(Boolean));
+  if (group === 'licenses') return cmdLicenses([command, ...args].filter(Boolean));
+  if (group === 'customers') return cmdCustomers([command, ...args].filter(Boolean));
+  if (group === 'mcp') return cmdMcp([command, ...args].filter(Boolean));
+  if (group === 'seal') return cmdSeal([command, ...args].filter(Boolean));
+  if (group === 'guide') return cmdGuide();
+
+  if (group === 'products') {
     requireKey();
-    if (!TEAM) throw new Error('Sätt LUKITTU_TEAM_ID i miljön');
+    console.log(JSON.stringify(await mcp('list_products', { limit: 100 }), null, 2));
+    return;
+  }
 
-    if (command === 'list') {
-      const data = await api(`/api/v1/dev/teams/${encodeURIComponent(TEAM)}/licenses`);
-      console.log(JSON.stringify(data.data ?? data, null, 2));
-      return;
-    }
+  if (group === 'releases') {
+    requireKey();
+    console.log(JSON.stringify(await mcp('list_releases', {
+      productId: command || PRODUCT,
+      limit: 50,
+    }), null, 2));
+    return;
+  }
 
-    if (command === 'create') {
-      const reveal = args.includes('--reveal');
-      const jsonArg = args.find((arg) => arg.trim().startsWith('{'));
-      const defaults = {
-        expirationType: 'NEVER',
-        expirationStart: null,
-        expirationDate: null,
-        expirationDays: null,
-        suspended: false,
-        productIds: [],
-        customerIds: [],
-        hwidLimit: null,
-        ipLimit: null,
-        metadata: [],
-        sendEmailDelivery: false,
-      };
-      const overrides = jsonArg ? JSON.parse(jsonArg) : {};
-      const data = await api(
-        `/api/v1/dev/teams/${encodeURIComponent(TEAM)}/licenses`,
-        { ...defaults, ...overrides },
-      );
-      const license = data.data ?? data;
-      if (!reveal && typeof license.licenseKey === 'string') {
-        license.licenseKey = `${license.licenseKey.slice(0, 4)}••••MASKERAD`;
-      }
-      console.log(JSON.stringify(license, null, 2));
-      if (!reveal) {
-        console.error('Nyckeln är maskerad. Lägg till --reveal för att visa hela nyckeln.');
-      }
-      return;
-    }
+  if (group === 'statistics') {
+    requireKey();
+    console.log(JSON.stringify(await mcp('team_statistics', {}), null, 2));
+    return;
+  }
 
-    throw new Error('Okänt kommando: licenses ' + command);
+  if (group === 'open') {
+    const url = `${BASE}/dashboard`;
+    const opener = process.platform === 'win32' ? 'start' : process.platform === 'darwin' ? 'open' : 'xdg-open';
+    const { spawn } = require('node:child_process');
+    spawn(opener, [url], { detached: true, stdio: 'ignore' }).unref();
+    console.log(url);
+    return;
   }
 
   if (group === 'tools') {
     requireKey();
-
     if (command === 'obfuscate') {
       const [file, preset = 'Medium'] = args;
       if (!file) throw new Error('Ange en .lua-fil');
       const code = await fs.readFile(file, 'utf8');
-      const result = await api('/api/v1/tools/obfuscate', { code, preset });
-      console.log(result.code);
+      console.log((await api('/api/v1/tools/obfuscate', { code, preset })).code);
       return;
     }
-
     if (command === 'obfuscate-zip') {
       const [file, preset = 'Medium', output = 'obfuscated.zip'] = args;
       if (!file) throw new Error('Ange en .zip-fil');
       const content = await fs.readFile(file);
-      const result = await api('/api/v1/tools/obfuscate-zip', {
+      const data = await api('/api/v1/tools/obfuscate-zip', {
         fileBase64: content.toString('base64'),
         preset,
       });
-      await fs.writeFile(path.resolve(output), Buffer.from(result.zipBase64, 'base64'));
-      console.log(`Obfuskerade ${result.files} Lua-filer -> ${output}`);
+      await fs.writeFile(path.resolve(output), Buffer.from(data.zipBase64, 'base64'));
+      console.log(`Obfuskerade ${data.files} Lua-filer -> ${output}`);
       return;
     }
-
     if (command === 'pack-php') {
       const [file, licenseKey, output = 'packed-php.zip'] = args;
       if (!file || !licenseKey) throw new Error('Ange .zip-fil och licensnyckel');
       const content = await fs.readFile(file);
-      const result = await api('/api/v1/tools/pack-php', {
+      const data = await api('/api/v1/tools/pack-php', {
         fileBase64: content.toString('base64'),
         licenseKey,
       });
-      await fs.writeFile(path.resolve(output), Buffer.from(result.zipBase64, 'base64'));
-      console.log(`Packade ${result.files} PHP-filer -> ${output}`);
+      await fs.writeFile(path.resolve(output), Buffer.from(data.zipBase64, 'base64'));
+      console.log(`Packade ${data.files} PHP-filer -> ${output}`);
       return;
     }
-
-    throw new Error('Okänt kommando: tools ' + command);
+    throw new Error(`Okänt kommando: tools ${command}`);
   }
 
   throw new Error(`Okänd kommandogrupp: ${group}`);
