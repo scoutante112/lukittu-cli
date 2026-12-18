@@ -1,18 +1,30 @@
 #!/bin/sh
-# macOS / Linux / WSL / Git Bash
+# Lukittu CLI – macOS / Linux / WSL / Git Bash
+#   curl -fsSL https://license.labnat.se/install.sh | sh
+#   eller: curl -fsSL https://raw.githubusercontent.com/scoutante112/lukittu-cli/main/install.sh | sh
+
 set -eu
 
 BASE="https://raw.githubusercontent.com/scoutante112/lukittu-cli/main"
-DEST="${HOME}/.lukittu/bin"
+DEST="${LUKITTU_INSTALL_DIR:-${HOME}/.lukittu/bin}"
 
-command -v node >/dev/null 2>&1 || {
-  echo "Node 20+ krävs. Installera Node först." >&2
+if ! command -v node >/dev/null 2>&1; then
+  echo "Node.js 20+ krävs. Installera först: https://nodejs.org" >&2
   exit 1
-}
+fi
 
 mkdir -p "$DEST"
+
 echo "→ Hämtar Lukittu CLI..."
-curl -fsSL "$BASE/lukittu.js" -o "$DEST/lukittu"
+if command -v curl >/dev/null 2>&1; then
+  curl -fsSL "$BASE/lukittu.js" -o "$DEST/lukittu"
+elif command -v wget >/dev/null 2>&1; then
+  wget -qO "$DEST/lukittu" "$BASE/lukittu.js"
+else
+  echo "Varken curl eller wget finns." >&2
+  exit 1
+fi
+
 chmod +x "$DEST/lukittu"
 
 echo "✓ Installerad: $DEST/lukittu"
@@ -20,4 +32,8 @@ case ":$PATH:" in
   *":$DEST:"*) ;;
   *) echo "Lägg till i din shell: export PATH=\"\$HOME/.lukittu/bin:\$PATH\"" ;;
 esac
-echo "Testa:  lukittu --version"
+
+echo
+echo "Testa:"
+echo "  lukittu --version"
+"$DEST/lukittu" --version

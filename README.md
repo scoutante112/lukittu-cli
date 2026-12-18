@@ -20,6 +20,8 @@ lukittu --version
 ### macOS / Linux / WSL / Git Bash
 
 ```sh
+curl -fsSL https://license.labnat.se/install.sh | sh
+# eller direkt från GitHub:
 curl -fsSL https://raw.githubusercontent.com/scoutante112/lukittu-cli/main/install.sh | sh
 ```
 
