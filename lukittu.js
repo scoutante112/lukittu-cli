@@ -9,7 +9,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 const BASE = (process.env.LUKITTU_SERVER_URL || 'http://localhost:3000').replace(/\/+$/, '');
 const KEY = process.env.LUKITTU_API_KEY || '';
 const TEAM = process.env.LUKITTU_TEAM_ID || '';
@@ -42,6 +42,7 @@ Kommandon:
   statistics
   mcp install
   mcp <tool> [json]
+  tui                    interaktiv terminal-dashboard
   seal <fil.lua> [preset] [-o <utfil>]
   open
   guide
@@ -333,6 +334,14 @@ const main = async () => {
   if (group === 'licenses') return cmdLicenses([command, ...args].filter(Boolean));
   if (group === 'customers') return cmdCustomers([command, ...args].filter(Boolean));
   if (group === 'mcp') return cmdMcp([command, ...args].filter(Boolean));
+  if (group === 'tui' || group === 'dashboard') {
+    const { spawnSync } = require('node:child_process');
+    const result = spawnSync(process.execPath, [path.join(__dirname, 'lukittu-tui.js')], {
+      stdio: 'inherit',
+    });
+    if (result.status !== 0) process.exitCode = result.status || 1;
+    return;
+  }
   if (group === 'seal') return cmdSeal([command, ...args].filter(Boolean));
   if (group === 'guide') return cmdGuide();
 

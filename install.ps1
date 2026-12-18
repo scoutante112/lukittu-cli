@@ -10,6 +10,7 @@ if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
 
 Write-Host "→ Hämtar Lukittu CLI..."
 Invoke-WebRequest -UseBasicParsing "$Base/lukittu.js" -OutFile (Join-Path $Dest 'lukittu.js')
+Invoke-WebRequest -UseBasicParsing "$Base/lukittu-tui.js" -OutFile (Join-Path $Dest 'lukittu-tui.js')
 
 @'
 @echo off

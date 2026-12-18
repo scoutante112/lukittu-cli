@@ -18,14 +18,16 @@ mkdir -p "$DEST"
 echo "→ Hämtar Lukittu CLI..."
 if command -v curl >/dev/null 2>&1; then
   curl -fsSL "$BASE/lukittu.js" -o "$DEST/lukittu"
+  curl -fsSL "$BASE/lukittu-tui.js" -o "$DEST/lukittu-tui.js"
 elif command -v wget >/dev/null 2>&1; then
   wget -qO "$DEST/lukittu" "$BASE/lukittu.js"
+  wget -qO "$DEST/lukittu-tui.js" "$BASE/lukittu-tui.js"
 else
   echo "Varken curl eller wget finns." >&2
   exit 1
 fi
 
-chmod +x "$DEST/lukittu"
+chmod +x "$DEST/lukittu" "$DEST/lukittu-tui.js"
 
 echo "✓ Installerad: $DEST/lukittu"
 case ":$PATH:" in

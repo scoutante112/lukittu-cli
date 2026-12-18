@@ -54,6 +54,7 @@ eller meddelanden.
 | `statistics` | Teamstatistik. |
 | `mcp install` | Skriver ut MCP-konfiguration för AI-klienten. |
 | `mcp <tool> [json]` | Anropar valfritt MCP-verktyg direkt. |
+| `tui` | Interaktivt terminal-dashboard (som SunLicense-skärmbilden). |
 | `seal <fil> [preset] [-o <ut>]` | Obfuskerar Lua/zip via servern. |
 | `tools obfuscate/obfuscate-zip/pack-php` | Filoperationer. |
 | `open` | Öppnar dashboarden i webbläsaren. |
