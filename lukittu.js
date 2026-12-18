@@ -7,14 +7,31 @@
  */
 
 const fs = require('node:fs/promises');
+const fsSync = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
+const crypto = require('node:crypto');
 
-const VERSION = '1.2.0';
-const BASE = (process.env.LUKITTU_SERVER_URL || 'http://localhost:3000').replace(/\/+$/, '');
-const KEY = process.env.LUKITTU_API_KEY || '';
-const TEAM = process.env.LUKITTU_TEAM_ID || '';
-const PRODUCT = process.env.LUKITTU_PRODUCT_ID || '';
-const LICENSE = process.env.LUKITTU_LICENSE_KEY || '';
+const VERSION = '1.3.0';
+const CONFIG_FILE = path.join(os.homedir(), '.lukittu', 'config.json');
+
+const savedConfig = (() => {
+  try {
+    return JSON.parse(fsSync.readFileSync(CONFIG_FILE, 'utf8'));
+  } catch {
+    return {};
+  }
+})();
+
+const BASE = (
+  process.env.LUKITTU_SERVER_URL ||
+  savedConfig.serverUrl ||
+  'http://localhost:3000'
+).replace(/\/+$/, '');
+const KEY = process.env.LUKITTU_API_KEY || savedConfig.apiKey || '';
+const TEAM = process.env.LUKITTU_TEAM_ID || savedConfig.teamId || '';
+const PRODUCT = process.env.LUKITTU_PRODUCT_ID || savedConfig.productId || '';
+const LICENSE = process.env.LUKITTU_LICENSE_KEY || savedConfig.licenseKey || '';
 
 const help = () => {
   console.log(`Lukittu CLI ${VERSION}
@@ -28,6 +45,7 @@ Miljö:
 
 Kommandon:
   health
+  login                  logga in via webbläsaren (spara nyckel lokalt)
   init [--json] [--product <namn>]
   validate [licensnyckel]
   licenses list [limit]
@@ -137,6 +155,43 @@ const setEnv = async (file, values) => {
     else lines.push(replacement);
   }
   await fs.writeFile(file, `${lines.join('\n')}\n`, { mode: 0o600 });
+};
+
+/** Device-login: öppnar webbläsaren och hämtar nyckeln automatiskt. */
+const cmdLogin = async () => {
+  const state = crypto.randomBytes(24).toString('base64url');
+  const url = `${BASE}/cli/login?state=${encodeURIComponent(state)}`;
+  const opener = process.platform === 'win32' ? 'start' : process.platform === 'darwin' ? 'open' : 'xdg-open';
+
+  console.log(`→ Öppnar ${url}`);
+  console.log('  Logga in i panelen om du inte redan är det – godkännandet sker automatiskt.');
+  const { spawn } = require('node:child_process');
+  const opened = spawn(opener, [url], { detached: true, stdio: 'ignore' });
+  opened.unref();
+  opened.on('error', () => {
+    console.log(`  Kunde inte öppna webbläsaren. Gå själv till: ${url}`);
+  });
+
+  const deadline = Date.now() + 2 * 60 * 1000;
+  while (Date.now() < deadline) {
+    const response = await fetch(`${BASE}/api/cli/token?state=${encodeURIComponent(state)}`);
+    if (response.ok) {
+      const data = await response.json();
+      await fs.mkdir(path.dirname(CONFIG_FILE), { recursive: true, mode: 0o700 });
+      const config = {
+        serverUrl: data.serverUrl || BASE,
+        apiKey: data.apiKey,
+        teamId: data.teamId,
+      };
+      await fs.writeFile(CONFIG_FILE, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+      console.log(`✓ Inloggad. Konfiguration sparad i ${CONFIG_FILE}`);
+      console.log('  Du behöver inte sätta några miljövariabler.');
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+  }
+
+  throw new Error('Inloggningen tog för lång tid – kör lukittu login igen.');
 };
 
 const cmdInit = async (args) => {
@@ -329,6 +384,7 @@ const main = async () => {
     return;
   }
 
+  if (group === 'login') return cmdLogin();
   if (group === 'init') return cmdInit([command, ...args].filter(Boolean));
   if (group === 'validate') return cmdValidate([command, ...args].filter(Boolean));
   if (group === 'licenses') return cmdLicenses([command, ...args].filter(Boolean));

@@ -28,3 +28,9 @@ if ($env:Path -notlike "*$Dest*") {
 Write-Host "✓ Installerad: $Dest\lukittu.cmd"
 Write-Host "Testa:  lukittu --version"
 Write-Host "Starta om PowerShell om kommandot inte hittas."
+
+$Config = Join-Path $env:USERPROFILE '.lukittu\config.json'
+if (-not $env:LUKITTU_API_KEY -and -not (Test-Path $Config)) {
+  Write-Host "→ Startar automatisk inloggning i webbläsaren..."
+  try { & "$Dest\lukittu.cmd" login } catch { Write-Host "  Hoppade över inloggningen – kör lukittu login senare." }
+}

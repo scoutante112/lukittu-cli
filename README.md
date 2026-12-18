@@ -23,24 +23,33 @@ Kontrollera:
 lukittu --version
 ```
 
-## Miljö
+## Inloggning – ingenting att skriva
+
+Installern startar automatiskt:
+
+```sh
+lukittu login
+```
+
+Den öppnar `https://license.labnat.se/cli/login?state=...` i webbläsaren. Är du
+redan inloggad i panelen godkänns den automatiskt. CLI:t hämtar sedan en
+API-nyckel och sparar konfigurationen i `~/.lukittu/config.json` (läsbar bara
+för dig). **Du behöver inte skriva vare sig server-URL, API-nyckel eller team-ID.**
+
+Miljövariabler fungerar fortfarande som override om du vill:
 
 ```sh
 export LUKITTU_SERVER_URL=https://license.labnat.se
 export LUKITTU_API_KEY=<team-API-nyckel>
 export LUKITTU_TEAM_ID=<team-id>
-export LUKITTU_PRODUCT_ID=<produkt-id>   # valfritt
-export LUKITTU_LICENSE_KEY=<testlicens>  # valfritt
 ```
-
-API-nyckeln skapas i panelen. Spara den i `.env` – aldrig i källkod, loggar
-eller meddelanden.
 
 ## Kommandon
 
 | Kommando | Vad det gör |
 | --- | --- |
 | `health` | Kontrollerar att servern svarar. |
+| `login` | Loggar in via webbläsaren och sparar nyckeln lokalt. |
 | `init [--json] [--product <namn>]` | Skapar testlicens och skriver `.env` i projektet. |
 | `validate [nyckel]` | Kör en riktig licenskontroll mot servern. |
 | `licenses list [limit]` | Listar licenser (maskerade nycklar). |

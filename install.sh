@@ -39,3 +39,9 @@ echo
 echo "Testa:"
 echo "  lukittu --version"
 "$DEST/lukittu" --version
+
+if [ -t 0 ] && [ -z "${LUKITTU_API_KEY:-}" ] && [ ! -f "${HOME}/.lukittu/config.json" ]; then
+  echo
+  echo "→ Startar automatisk inloggning i webbläsaren..."
+  "$DEST/lukittu" login || echo "  Hoppade över inloggningen – kör lukittu login senare."
+fi

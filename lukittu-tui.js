@@ -4,11 +4,25 @@
 /** En liten terminal-TUI för Lukittu. Bara Node-standardbiblioteket. */
 
 const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
-const BASE = (process.env.LUKITTU_SERVER_URL || 'http://localhost:3000').replace(/\/+$/, '');
-const KEY = process.env.LUKITTU_API_KEY || '';
-const TEAM = process.env.LUKITTU_TEAM_ID || '';
+const CONFIG_FILE = path.join(os.homedir(), '.lukittu', 'config.json');
+let saved = {};
+try {
+  saved = JSON.parse(fs.readFileSync(CONFIG_FILE, 'utf8'));
+} catch {
+  // ingen lokal konfiguration ännu
+}
+
+const BASE = (
+  process.env.LUKITTU_SERVER_URL ||
+  saved.serverUrl ||
+  'http://localhost:3000'
+).replace(/\/+$/, '');
+const KEY = process.env.LUKITTU_API_KEY || saved.apiKey || '';
+const TEAM = process.env.LUKITTU_TEAM_ID || saved.teamId || '';
 
 const c = {
   reset: '\x1b[0m',
