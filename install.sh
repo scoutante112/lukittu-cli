@@ -35,12 +35,19 @@ case ":$PATH:" in
   *) echo "Lägg till i din shell: export PATH=\"\$HOME/.lukittu/bin:\$PATH\"" ;;
 esac
 
+CONFIG="${HOME}/.lukittu/config.json"
+mkdir -p "$(dirname "$CONFIG")"
+if [ ! -f "$CONFIG" ]; then
+  printf '{\n  "serverUrl": "%s"\n}\n' "${LUKITTU_SERVER_URL:-https://license.labnat.se}" > "$CONFIG"
+  chmod 600 "$CONFIG"
+fi
+
 echo
 echo "Testa:"
 echo "  lukittu --version"
 "$DEST/lukittu" --version
 
-if [ -t 0 ] && [ -z "${LUKITTU_API_KEY:-}" ] && [ ! -f "${HOME}/.lukittu/config.json" ]; then
+if [ -t 0 ] && [ -z "${LUKITTU_API_KEY:-}" ] && ! grep -q '"apiKey"' "$CONFIG" 2>/dev/null; then
   echo
   echo "→ Startar automatisk inloggning i webbläsaren..."
   "$DEST/lukittu" login || echo "  Hoppade över inloggningen – kör lukittu login senare."

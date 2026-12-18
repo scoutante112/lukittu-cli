@@ -30,7 +30,12 @@ Write-Host "Testa:  lukittu --version"
 Write-Host "Starta om PowerShell om kommandot inte hittas."
 
 $Config = Join-Path $env:USERPROFILE '.lukittu\config.json'
-if (-not $env:LUKITTU_API_KEY -and -not (Test-Path $Config)) {
+if (-not (Test-Path $Config)) {
+  New-Item -ItemType Directory -Force -Path (Split-Path $Config) | Out-Null
+  $server = if ($env:LUKITTU_SERVER_URL) { $env:LUKITTU_SERVER_URL } else { 'https://license.labnat.se' }
+  @{ serverUrl = $server } | ConvertTo-Json | Set-Content -Path $Config -Encoding UTF8
+}
+if (-not $env:LUKITTU_API_KEY -and -not ((Get-Content $Config -Raw) -match '"apiKey"')) {
   Write-Host "→ Startar automatisk inloggning i webbläsaren..."
   try { & "$Dest\lukittu.cmd" login } catch { Write-Host "  Hoppade över inloggningen – kör lukittu login senare." }
 }

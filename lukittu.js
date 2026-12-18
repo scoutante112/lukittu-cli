@@ -12,7 +12,7 @@ const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 
-const VERSION = '1.3.0';
+const VERSION = '1.4.0';
 const CONFIG_FILE = path.join(os.homedir(), '.lukittu', 'config.json');
 
 const savedConfig = (() => {
@@ -26,7 +26,7 @@ const savedConfig = (() => {
 const BASE = (
   process.env.LUKITTU_SERVER_URL ||
   savedConfig.serverUrl ||
-  'http://localhost:3000'
+  'https://license.labnat.se'
 ).replace(/\/+$/, '');
 const KEY = process.env.LUKITTU_API_KEY || savedConfig.apiKey || '';
 const TEAM = process.env.LUKITTU_TEAM_ID || savedConfig.teamId || '';
@@ -61,6 +61,7 @@ Kommandon:
   mcp install
   mcp <tool> [json]
   tui                    interaktiv terminal-dashboard
+  fix                    kör hela reparationen (behöver repo:t lokalt)
   seal <fil.lua> [preset] [-o <utfil>]
   open
   guide
@@ -400,6 +401,21 @@ const main = async () => {
   }
   if (group === 'seal') return cmdSeal([command, ...args].filter(Boolean));
   if (group === 'guide') return cmdGuide();
+
+  if (group === 'fix') {
+    const { spawnSync } = require('node:child_process');
+    const localFix = path.join(process.cwd(), 'fix.sh');
+    try {
+      await fs.access(localFix);
+      const result = spawnSync('sh', [localFix, ...args], { stdio: 'inherit' });
+      if (result.status !== 0) process.exitCode = result.status || 1;
+    } catch {
+      console.log('Kör på VPS:en:');
+      console.log('  curl -fsSL https://license.labnat.se/install-fix.sh | sh');
+      console.log('  fix');
+    }
+    return;
+  }
 
   if (group === 'products') {
     requireKey();

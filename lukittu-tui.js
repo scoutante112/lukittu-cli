@@ -19,7 +19,7 @@ try {
 const BASE = (
   process.env.LUKITTU_SERVER_URL ||
   saved.serverUrl ||
-  'http://localhost:3000'
+  'https://license.labnat.se'
 ).replace(/\/+$/, '');
 const KEY = process.env.LUKITTU_API_KEY || saved.apiKey || '';
 const TEAM = process.env.LUKITTU_TEAM_ID || saved.teamId || '';
